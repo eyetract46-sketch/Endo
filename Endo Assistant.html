@@ -1,0 +1,58 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Endo Assistant</title>
+<meta name="claude:search" content="An Arabic clinical companion for endocrinologists. Ask a clinical question and get an answer with web sources, or use endocrine and internal medicine calculators such as eGFR, FIB-4 and HOMA-IR.">
+<style>
+:root{--bg:#f3f6f6;--card:#fff;--ink:#173033;--mut:#5d7275;--line:#d5e0e1;--acc:#0b6e75;--on:#fff;--warn:#fff4d9;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f191a;--card:#172526;--ink:#e3eeee;--mut:#9bb1b3;--line:#2c4042;--acc:#5ec4ca;--on:#082022;--warn:#3a3018;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0f191a;--card:#172526;--ink:#e3eeee;--mut:#9bb1b3;--line:#2c4042;--acc:#5ec4ca;--on:#082022;--warn:#3a3018;color-scheme:dark}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}*{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,sans-serif}main{max-width:720px;margin:auto;padding:14px}
+h1{font-size:22px;margin:4px 0}.m{color:var(--mut);font-size:13px}.warn{background:var(--warn);border-radius:10px;padding:8px 12px;font-size:13px}
+button,select,input,textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 12px}
+input,select,textarea{width:100%}button{cursor:pointer}button.p,[aria-pressed=true]{background:var(--acc);color:var(--on);border-color:var(--acc)}
+.r{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:10px}
+#ans{white-space:pre-wrap;overflow-wrap:anywhere}a{color:var(--acc);overflow-wrap:anywhere}label{display:block;font-size:13px;margin-top:8px}
+</style></head><body><main>
+<h1>Endo Assistant</h1>
+<p class="warn">أداة مساعدة وليست بديلاً عن حكمك الإكلينيكي. راجع المصدر والجرعة قبل أي قرار، ولا تكتب اسم المريض أو أي بيانات تعرّفه.</p>
+<div class="r"><button id="t1" aria-pressed="true">المساعد</button><button id="t2" aria-pressed="false">الحاسبات</button></div>
+<section id="s1">
+<div class="r" id="chips"></div>
+<textarea id="q" rows="5" dir="auto" placeholder="اكتب السؤال أو الحالة (بدون بيانات تعريفية)"></textarea>
+<div class="r"><button class="p" id="ask">ابحث وجاوب</button><button id="stop" hidden>إيقاف</button><button id="new">سؤال جديد</button></div>
+<p class="m" id="st"></p><div class="card" id="box" hidden><div id="ans" dir="auto"></div><div id="src" dir="auto"></div></div>
+</section>
+<section id="s2" hidden><label for="c">الحاسبة</label><select id="c" dir="ltr"></select><div id="f" dir="ltr"></div>
+<div class="r"><button class="p" id="go">احسب</button></div><div class="card" id="out" dir="ltr" hidden></div></section>
+</main><script>
+const $=i=>document.getElementById(i);
+const f1=x=>x.toFixed(1);
+const CALC={
+"eGFR (CKD-EPI 2021)":[["Age (years)","Sex: 1 = male, 2 = female","Creatinine (mg/dL)"],([a,s,c])=>{if(a<18)return"For adults (18+) only.";if(s!==1&&s!==2)return"Sex must be 1 or 2.";const k=s==2?.7:.9,al=s==2?-.241:-.302;return f1(142*Math.min(c/k,1)**al*Math.max(c/k,1)**-1.2*.9938**a*(s==2?1.012:1))+" mL/min/1.73m². Unreliable in AKI or pregnancy."}],
+"BMI":[["Weight (kg)","Height (cm)"],([w,h])=>f1(w/(h/100)**2)+" kg/m²"],
+"Albumin-adjusted calcium":[["Calcium (mg/dL)","Albumin (g/dL)"],([c,a])=>(c+.8*(4-a)).toFixed(2)+" mg/dL. Approximation; prefer ionized Ca when it matters."],
+"Corrected sodium":[["Na (mmol/L)","Glucose (mg/dL)"],([n,g])=>{const d=Math.max(g-100,0)/100;return"Factor 1.6: "+f1(n+1.6*d)+" | Factor 2.4: "+f1(n+2.4*d)+" mmol/L"}],
+"Anion gap":[["Na","Cl","HCO3 (mmol/L)"],([n,c,h])=>f1(n-c-h)+" mmol/L (without K)"],
+"Effective osmolality":[["Na (mmol/L)","Glucose (mg/dL)"],([n,g])=>f1(2*n+g/18)+" mOsm/kg"],
+"HOMA-IR":[["Fasting glucose (mg/dL)","Fasting insulin (µU/mL)"],([g,i])=>(g*i/405).toFixed(2)+". Cut-offs vary by population and assay."],
+"HbA1c → average glucose":[["HbA1c (%)"],([a])=>Math.round(28.7*a-46.7)+" mg/dL"],
+"FIB-4":[["Age (years)","AST (U/L)","ALT (U/L)","Platelets (×10⁹/L, e.g. 220)"],([a,s,l,p])=>(a*s/(p*Math.sqrt(l))).toFixed(2)+". Interpret cautiously below 35 or above 65 years."]};
+function compute(name,vals){const v=vals.map(x=>String(x).trim()===""?NaN:Number(x));return v.every(x=>Number.isFinite(x)&&x>0)?CALC[name][1](v):"Fill every field with a number above zero."}
+for(const n in CALC)$("c").add(new Option(n,n));
+function draw(){$("f").replaceChildren(...CALC[$("c").value][0].map(t=>{const l=document.createElement("label"),i=document.createElement("input");i.inputMode="decimal";i.oninput=()=>$("out").hidden=true;l.append(t,i);return l}));$("out").hidden=true}
+$("c").onchange=draw;draw();
+$("go").onclick=()=>{$("out").textContent=compute($("c").value,[...$("f").querySelectorAll("input")].map(i=>i.value));$("out").hidden=false};
+for(const [a,b] of [["t1","s1"],["t2","s2"]])$(a).onclick=()=>{for(const [x,y] of [["t1","s1"],["t2","s2"]]){$(x).setAttribute("aria-pressed",x===a);$(y).hidden=y!==b}};
+for(const t of ["Diabetes (ADA)","Thyroid","Obesity","Osteoporosis","Pituitary & adrenal","CKD in diabetes (KDIGO)"]){const b=document.createElement("button");b.textContent=t;b.onclick=()=>{$("q").value="What are the key points and recent changes in the latest guideline: "+t+"? State the edition and date."};$("chips").append(b)}
+const RULES="You assist an endocrinologist practising in Egypt. Search the web before answering. Prefer the latest guidelines from professional bodies (ADA, EASD, Endocrine Society, ATA, ETA, ESE, AACE, KDIGO, IOF, NICE, WHO) and peer-reviewed journals. State each guideline's year. Reply in the user's language with medical terms in English, concise, plain text without markdown. Give the bottom line, then assessment or differential, plan, safety cautions, and what information is missing. Never invent doses or references; say when unverified. Note if a drug's availability in Egypt is uncertain.";
+let turns=[],ctl,S=null,web=false;
+(async()=>{S=window.claude?await claude.use("sample"):null;if(S)web=!!(await S.limits().catch(()=>({}))).webSearch;if(!S||!web){$("ask").disabled=true;$("st").textContent="المساعد بالبحث غير متاح في العرض ده. الحاسبات شغالة."}})();
+$("new").onclick=()=>{ctl?.abort();turns=[];$("q").value="";$("box").hidden=true;$("st").textContent=""};
+$("stop").onclick=()=>ctl?.abort();
+$("ask").onclick=async()=>{const q=$("q").value.trim();if(!q)return;const me=ctl=new AbortController();$("ask").disabled=true;$("stop").hidden=false;$("box").hidden=false;$("ans").textContent="";$("src").replaceChildren();$("st").textContent="بيبحث ويكتب... ممكن ياخد دقيقة أو أكتر";
+const msgs=[{role:"user",content:RULES},...turns.slice(-6),{role:"user",content:q}];
+try{const r=await S(msgs,{webSearch:true,cache:false,signal:me.signal,onText:({text})=>$("ans").textContent=text});$("ans").textContent=r.text;turns.push({role:"user",content:q},{role:"assistant",content:r.text});
+const src=(r.sources||[]).filter(s=>/^https?:/.test(s.url));const h=document.createElement("p");h.textContent=src.length?"المصادر:":"⚠️ لم ترجع مصادر، اعتبر الرد غير موثق.";$("src").append(h,...src.map(s=>{const p=document.createElement("p"),a=document.createElement("a");a.href=s.url;a.target="_blank";a.rel="noopener";a.textContent=(s.title||s.url)+" — "+new URL(s.url).hostname;p.append(a);return p}));
+$("st").textContent=(r.truncated?"الرد اتقطع. ":"")+"تقدر تكتب سؤال متابعة."}
+catch(e){$("ans").textContent=e.text||"";$("st").textContent=e.code==="cancelled"?"تم الإيقاف.":e.code==="rate_limited"?"وصلت للحد المسموح، جرّب بعد شوية.":e.code==="not_granted"?"لازم توافق على استخدام Claude. أعد فتح الصفحة.":"حصل خطأ، جرّب تاني."}
+finally{$("ask").disabled=false;$("stop").hidden=true}};
+</script></body></html>
